@@ -1,0 +1,40 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install-linux-dependencies
+        with:
+          extra-packages: clang mesa-vulkan-drivers
+      - uses: ./.github/actions/install-skia-dependencies
+      - uses: ./.github/actions/setup-rust
+        with:
+          key: visualci
+      # The screenshot tests compare each renderer's output with
+      # tests/screenshots/references. SLINT_CREATE_SCREENSHOTS=1 writes this
+      # commit's render over any reference it doesn't match, so the references
+      # folder then holds what this commit draws.
+      - name: Render the screenshot tests
+        shell: bash
+        env:
+          SLINT_CREATE_SCREENSHOTS: '1'
+        run: |
+          set +e
+          cargo test --locked --all-features --manifest-path tests/Cargo.toml -p test-driver-screenshots
+          echo "tests exit code $?"
+          mkdir -p visualci-images
+          cd tests/screenshots/references
+          find . -name '*.png' | while read -r f; do cp "$f" "../../../visualci-images/$(echo "${f#./}" | sed 's#/#--#g')"; done
+          ls ../../../visualci-images | wc -l
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-images
